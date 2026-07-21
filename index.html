@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Genetics AR Quest</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            margin: 0;
+            overflow: hidden; /* Prevent scrolling, keep it app-like */
+            background-color: #050510;
+            color: white;
+        }
+
+        #canvas-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: -1; /* Place 3D background behind UI */
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .btn-option {
+            transition: all 0.2s ease;
+            transform: scale(1);
+        }
+
+        .btn-option:active {
+            transform: scale(0.95);
+        }
+
+        .btn-option:hover:not(:disabled) {
+            background: rgba(59, 130, 246, 0.3);
+            border-color: rgba(96, 165, 250, 0.8);
+            box-shadow: 0 0 15px rgba(59, 130, 246, 0.4);
+        }
+
+        .correct-answer {
+            background: rgba(16, 185, 129, 0.8) !important;
+            border-color: #10b981 !important;
+            color: white !important;
+            box-shadow: 0 0 20px rgba(16, 185, 129, 0.6) !important;
+        }
+
+        .wrong-answer {
+            background: rgba(239, 68, 68, 0.8) !important;
+            border-color: #ef4444 !important;
+            color: white !important;
+        }
+
+        .timer-bar-container {
+            width: 100%;
+            height: 8px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 4px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+
+        .timer-bar {
+            height: 100%;
+            width: 100%;
+            background: linear-gradient(90deg, #00f2fe 0%, #4facfe 100%);
+            transition: width 1s linear;
+        }
+
+        .timer-warning {
+            background: linear-gradient(90deg, #ff0844 0%, #ffb199 100%);
+        }
+
+        /* Animations */
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: translateY(0); } }
+        .fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        
+        @keyframes pulse-glow {
+            0% { box-shadow: 0 0 10px rgba(0, 242, 254, 0.5); }
+            50% { box-shadow: 0 0 25px rgba(0, 242, 254, 0.8); }
+            100% { box-shadow: 0 0 10px rgba(0, 242, 254, 0.5); }
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #0061ff 0%, #60efff 100%);
+            animation: pulse-glow 2s infinite;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 3D Background Container -->
+    <div id="canvas-container"></div>
+
+    <!-- Screen 1: Start Menu -->
+    <div id="screen-start" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-10">
+        <div class="glass-panel rounded-3xl p-8 md:p-12 max-w-2xl w-full fade-in">
+            <div class="text-blue-400 mb-4 text-6xl">
+                <i class="fa-solid fa-dna"></i>
+            </div>
+            <h1 class="text-4xl md:text-5xl font-extrabold mb-2 text-transparent bg-clip-text bg-gradient-to-r from-blue-300 to-cyan-300">
+                Genetics AR Quest
+            </h1>
+            <h2 class="text-xl md:text-2xl font-semibold mb-6 text-gray-300">รหัสลับพันธุกรรม</h2>
+            
+            <div class="text-left bg-black bg-opacity-40 rounded-xl p-6 mb-8 text-sm md:text-base text-gray-200">
+                <p class="mb-2"><i class="fa-solid fa-clipboard-question text-cyan-400 w-6"></i> จำนวนคำถาม: <strong>20 ข้อ</strong> (สุ่มใหม่ทุกครั้ง)</p>
+                <p class="mb-2"><i class="fa-regular fa-clock text-cyan-400 w-6"></i> เวลา: <strong>30 วินาที / ข้อ</strong></p>
+                <p class="mb-2"><i class="fa-solid fa-star text-yellow-400 w-6"></i> คะแนน: <strong>2 คะแนน / ข้อ</strong> (เต็ม 40)</p>
+                <p><i class="fa-solid fa-shuffle text-cyan-400 w-6"></i> ระบบจะสลับข้อและตัวเลือกอัตโนมัติ</p>
+            </div>
+
+            <button onclick="startGame()" class="btn-primary w-full md:w-auto px-12 py-4 rounded-full text-xl font-bold text-white transition transform hover:scale-105 active:scale-95 shadow-lg">
+                <i class="fa-solid fa-play mr-2"></i> เข้าสู่เกม (START)
+            </button>
+        </div>
+    </div>
+
+    <!-- Screen 2: Game Screen -->
+    <div id="screen-game" class="absolute inset-0 flex flex-col items-center justify-center p-4 z-10 hidden">
+        
+        <!-- Header Info -->
+        <div class="w-full max-w-3xl flex justify-between items-center mb-4 glass-panel px-6 py-3 rounded-full fade-in">
+            <div class="font-bold text-cyan-300">
+                <i class="fa-solid fa-layer-group mr-2"></i> ข้อที่ <span id="ui-qnum" class="text-2xl">1</span>/20
+            </div>
+            <div class="font-bold text-yellow-400">
+                <i class="fa-solid fa-trophy mr-2"></i> <span id="ui-score">0</span> pts
+            </div>
+        </div>
+
+        <!-- Question Card -->
+        <div class="glass-panel rounded-3xl p-6 md:p-10 w-full max-w-3xl fade-in flex flex-col h-[75vh] md:h-auto max-h-full">
+            
+            <!-- Timer -->
+            <div class="flex justify-between items-end mb-2 text-sm text-gray-300">
+                <span>เวลาเหลือ</span>
+                <span id="ui-time-text" class="font-bold text-lg text-white">30s</span>
+            </div>
+            <div class="timer-bar-container">
+                <div id="ui-timer-bar" class="timer-bar"></div>
+            </div>
+
+            <!-- Question Text -->
+            <div class="flex-grow flex items-center justify-center mb-8">
+                <h2 id="ui-question" class="text-xl md:text-3xl font-semibold text-center leading-relaxed">
+                    คำถามกำลังโหลด...
+                </h2>
+            </div>
+
+            <!-- Options Grid -->
+            <div id="ui-options" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <!-- Buttons injected via JS -->
+            </div>
+            
+            <!-- Feedback Overlay (Hidden by default) -->
+            <div id="ui-feedback" class="hidden mt-6 text-center p-4 rounded-xl font-bold text-xl transition-all duration-300">
+                Feedback Message
+            </div>
+        </div>
+    </div>
+
+    <!-- Screen 3: Result Screen -->
+    <div id="screen-result" class="absolute inset-0 flex flex-col items-center justify-center p-6 text-center z-10 hidden">
+        <div class="glass-panel rounded-3xl p-8 md:p-14 max-w-2xl w-full fade-in relative overflow-hidden">
+            <!-- Decorative circle -->
+            <div class="absolute -top-10 -right-10 w-40 h-40 bg-cyan-500 rounded-full opacity-20 blur-3xl"></div>
+            
+            <h2 class="text-3xl md:text-4xl font-bold mb-2 text-gray-100">สรุปผลการทดสอบ</h2>
+            <p class="text-gray-400 mb-8">Genetics AR Quest</p>
+            
+            <div class="flex justify-center items-center mb-8">
+                <div class="relative w-48 h-48 rounded-full border-8 border-gray-700 flex items-center justify-center flex-col bg-black bg-opacity-50">
+                    <svg class="absolute inset-0 w-full h-full transform -rotate-90">
+                        <circle cx="50%" cy="50%" r="46%" fill="transparent" stroke="rgba(59, 130, 246, 0.2)" stroke-width="8"></circle>
+                        <circle id="result-circle" cx="50%" cy="50%" r="46%" fill="transparent" stroke="#00f2fe" stroke-width="8" stroke-dasharray="0 1000" class="transition-all duration-1000 ease-out"></circle>
+                    </svg>
+                    <span class="text-5xl font-extrabold text-white" id="result-score">0</span>
+                    <span class="text-sm text-gray-400 mt-1">จาก 40 คะแนน</span>
+                </div>
+            </div>
+
+            <div id="result-message" class="text-xl md:text-2xl font-bold mb-8 text-cyan-300">
+                ยอดเยี่ยมมาก!
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 mb-8 text-sm md:text-base">
+                <div class="bg-green-900 bg-opacity-40 p-4 rounded-xl border border-green-500 border-opacity-30">
+                    <div class="text-green-400 mb-1">ตอบถูก</div>
+                    <div class="text-2xl font-bold" id="result-correct">0</div>
+                </div>
+                <div class="bg-red-900 bg-opacity-40 p-4 rounded-xl border border-red-500 border-opacity-30">
+                    <div class="text-red-400 mb-1">ตอบผิด / ข้าม</div>
+                    <div class="text-2xl font-bold" id="result-wrong">0</div>
+                </div>
+            </div>
+
+            <button onclick="initGame()" class="btn-primary w-full px-8 py-4 rounded-full text-lg font-bold text-white transition transform hover:scale-105 active:scale-95">
+                <i class="fa-solid fa-rotate-right mr-2"></i> เล่นอีกครั้ง
+            </button>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. QUESTION DATABASE ---
+        // Raw questions mapped into objects. The correct answer must match exactly one of the options.
+        const rawQuestions = [
+            {
+                q: "ยีน (Gene) คืออะไร",
+                options: ["สารที่ให้พลังงานแก่เซลล์", "หน่วยพันธุกรรมที่กำหนดลักษณะทางพันธุกรรมของสิ่งมีชีวิต", "โปรตีนที่สร้างจากเซลล์", "เยื่อหุ้มเซลล์"],
+                correct: "หน่วยพันธุกรรมที่กำหนดลักษณะทางพันธุกรรมของสิ่งมีชีวิต"
+            },
+            {
+                q: "ยีนอยู่บนโครงสร้างใดของเซลล์",
+                options: ["เยื่อหุ้มเซลล์", "ไซโทพลาซึม", "โครโมโซม", "ไมโทคอนเดรีย"],
+                correct: "โครโมโซม"
+            },
+            {
+                q: "หน้าที่สำคัญของยีนคือข้อใด",
+                options: ["ผลิตพลังงานให้เซลล์", "ย่อยอาหาร", "ถ่ายทอดลักษณะทางพันธุกรรมจากพ่อแม่ไปสู่ลูก", "ลำเลียงออกซิเจน"],
+                correct: "ถ่ายทอดลักษณะทางพันธุกรรมจากพ่อแม่ไปสู่ลูก"
+            },
+            {
+                q: "DNA ย่อมาจากข้อใด",
+                options: ["Deoxyribonucleic Acid", "Dynamic Nuclear Acid", "Double Nucleic Atom", "Deoxy Nitrogen Acid"],
+                correct: "Deoxyribonucleic Acid"
+            },
+            {
+                q: "หน้าที่หลักของ DNA คืออะไร?",
+                options: ["สร้างวิตามิน", "เก็บข้อมูลรหัสพันธุกรรมของสิ่งมีชีวิต", "ผลิตพลังงาน", "ช่วยย่อยอาหาร"],
+                correct: "เก็บข้อมูลรหัสพันธุกรรมของสิ่งมีชีวิต"
+            },
+            {
+                q: "โครงสร้างของ DNA มีลักษณะอย่างไร",
+                options: ["วงกลมเดี่ยว", "สายตรง", "เกลียวคู่ (Double Helix)", "รูปสามเหลี่ยม"],
+                correct: "เกลียวคู่ (Double Helix)"
+            },
+            {
+                q: "ข้อใดเป็นคู่เบสของDNA ที่ถูกต้อง",
+                options: ["A–C และ G–T", "A–G และ C–T", "A–T และ G–C", "A–A และ G–G"],
+                correct: "A–T และ G–C"
+            },
+            {
+                q: "ข้อใดกล่าวถูกต้องเกี่ยวกับความสัมพันธ์ของยีน และ DNA",
+                options: ["DNA เป็นส่วนหนึ่งของยีน", "ยีนเป็นช่วงหนึ่งของสายDNA ที่กำหนดลักษณะทางพันธุกรรม", "ยีนและ DNA เป็นคนละสิ่งที่ไม่เกี่ยวข้องกัน", "ยีนอยู่ภายนอกโครโมโซม"],
+                correct: "ยีนเป็นช่วงหนึ่งของสายDNA ที่กำหนดลักษณะทางพันธุกรรม"
+            },
+            {
+                q: "ข้อใดกล่าวถูกต้องเกี่ยวกับยีน (Gene)",
+                options: ["เป็นส่วนหนึ่งของโครโมโซม", "เป็นส่วนหนึ่งของเยื่อหุ้มเซลล์", "เป็นส่วนหนึ่งของไรโบโซม", "เป็นส่วนหนึ่งของไมโทคอนเดรีย"],
+                correct: "เป็นส่วนหนึ่งของโครโมโซม"
+            },
+            {
+                q: "ลักษณะทางพันธุกรรมของลูก ได้รับการถ่ายทอดมาจากใคร",
+                options: ["ครูผู้สอน", "สิ่งแวดล้อมเท่านั้น", "พ่อและแม่", "เพื่อน"],
+                correct: "พ่อและแม่"
+            },
+            {
+                q: "หาก DNA มีลำดับเบส A-T-G-C ลำดับเบสของสายคู่จะเป็นข้อใด",
+                options: ["T-A-C-G", "G-C-A-T", "A-T-G-C", "C-G-T-A"],
+                correct: "T-A-C-G"
+            },
+            {
+                q: "ข้อใดอธิบายความสัมพันธ์ระหว่าง DNA และยีนได้ถูกต้องที่สุด",
+                options: ["DNA เป็นส่วนหนึ่งของยีน", "ยีนเป็นช่วงหนึ่งของสายDNA", "DNA และยีนเป็นคนละชนิดของเซลล์", "ยีนสร้าง DNA"],
+                correct: "ยีนเป็นช่วงหนึ่งของสายDNA"
+            },
+            {
+                q: "บุคคลที่ได้รับการยกย่องว่าเป็น “บิดาแห่งพันธุศาสตร์” คือใคร",
+                options: ["ชาร์ลส์ ดาร์วิน", "เกรเกอร์ เมนเดล", "หลุยส์ ปาสเตอร์", "โรเบิร์ต ฮุก"],
+                correct: "เกรเกอร์ เมนเดล"
+            },
+            {
+                q: "ข้อใดหมายถึง “พันธุกรรม”",
+                options: ["ลักษณะที่เกิดจากสิ่งแวดล้อม", "การถ่ายทอดลักษณะจากพ่อแม่สู่ลูก", "การเปลี่ยนแปลงของร่างกายตามวัย", "การปรับตัวของสิ่งมีชีวิต"],
+                correct: "การถ่ายทอดลักษณะจากพ่อแม่สู่ลูก"
+            },
+            {
+                q: "Genotype หมายถึงข้อใด",
+                options: ["ลักษณะที่ปรากฏภายนอก", "ชุดของยีนที่ควบคุมลักษณะ", "สีผิวของบุคคล", "ความสูงของต้นไม้"],
+                correct: "ชุดของยีนที่ควบคุมลักษณะ"
+            },
+            {
+                q: "ยีนเด่น (Dominant allele) หมายถึงข้อใด",
+                options: ["ยีนที่ถูกข่มเสมอ", "ยีนที่แสดงลักษณะได้แม้มีเพียง 1 อัลลีล", "ยีนที่พบเฉพาะเพศชาย", "ยีนที่ไม่สามารถถ่ายทอดได้"],
+                correct: "ยีนที่แสดงลักษณะได้แม้มีเพียง 1 อัลลีล"
+            },
+            {
+                q: "หากผสมพันธุ์ถั่วเมล็ดสีเหลืองแท้ (YY) กับเมล็ดสีเขียวแท้ (yy) รุ่นลูก F₁ จะมีจีโนไทป์เป็นข้อใด",
+                options: ["YY ทั้งหมด", "yy ทั้งหมด", "Yy ทั้งหมด", "YY และ yy"],
+                correct: "Yy ทั้งหมด"
+            },
+            {
+                q: "เมื่อนำรุ่น F₁ (Yy × Yy) มาผสมกัน อัตราส่วนจีโนไทป์ที่ได้คือข้อใด",
+                options: ["1 : 1", "3 : 1", "1 : 2 : 1", "9 : 3 : 3 : 1"],
+                correct: "1 : 2 : 1"
+            },
+            {
+                q: "ข้อใดกล่าวถึงโครมาตินได้ถูกต้อง",
+                options: ["เป็นโครงสร้างที่ขดตัวแน่น", "เป็นเส้นใยสารพันธุกรรมในนิวเคลียส", "เป็นส่วนเชื่อมโครโมโซม", "เป็นเซลล์สืบพันธุ์"],
+                correct: "เป็นเส้นใยสารพันธุกรรมในนิวเคลียส"
+            },
+            {
+                q: "ผู้ที่เป็นผู้กำหนดเพศของลูกคือ",
+                options: ["แม่", "พ่อ", "ทั้งพ่อและแม่เท่ากัน", "สิ่งแวดล้อม"],
+                correct: "พ่อ"
+            }
+        ];
+
+        // --- 2. GAME STATE & LOGIC ---
+        let currentQuestions = [];
+        let currentQuestionIndex = 0;
+        let score = 0;
+        let correctCount = 0;
+        let timer;
+        let timeLeft = 30;
+        const TIME_LIMIT = 30;
+        const POINTS_PER_Q = 2;
+        let isAnswering = false;
+
+        // UI Elements
+        const screens = {
+            start: document.getElementById('screen-start'),
+            game: document.getElementById('screen-game'),
+            result: document.getElementById('screen-result')
+        };
+        const uiQuestion = document.getElementById('ui-question');
+        const uiOptions = document.getElementById('ui-options');
+        const uiQNum = document.getElementById('ui-qnum');
+        const uiScore = document.getElementById('ui-score');
+        const uiTimeText = document.getElementById('ui-time-text');
+        const uiTimerBar = document.getElementById('ui-timer-bar');
+        const uiFeedback = document.getElementById('ui-feedback');
+
+        // Helper: Shuffle Array (Fisher-Yates)
+        function shuffleArray(array) {
+            let currentIndex = array.length, randomIndex;
+            while (currentIndex != 0) {
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+                [array[currentIndex], array[randomIndex]] = [array[randomIndex], array[currentIndex]];
+            }
+            return array;
+        }
+
+        function showScreen(screenName) {
+            Object.values(screens).forEach(s => s.classList.add('hidden'));
+            screens[screenName].classList.remove('hidden');
+        }
+
+        // Initialize / Reset Game
+        function initGame() {
+            // Deep copy and shuffle questions
+            currentQuestions = shuffleArray(JSON.parse(JSON.stringify(rawQuestions)));
+            currentQuestionIndex = 0;
+            score = 0;
+            correctCount = 0;
+            showScreen('start');
+        }
+
+        // Start button clicked
+        function startGame() {
+            showScreen('game');
+            uiScore.textContent = "0";
+            loadQuestion();
+        }
+
+        function loadQuestion() {
+            isAnswering = false;
+            uiFeedback.classList.add('hidden');
+            uiOptions.innerHTML = ''; // clear old options
+            
+            const q = currentQuestions[currentQuestionIndex];
+            uiQNum.textContent = currentQuestionIndex + 1;
+            uiQuestion.textContent = q.q;
+
+            // Shuffle options for this specific display
+            const shuffledOptions = shuffleArray([...q.options]);
+            const labels = ['ก.', 'ข.', 'ค.', 'ง.'];
+
+            shuffledOptions.forEach((opt, index) => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-option bg-gray-800 bg-opacity-60 border border-gray-600 rounded-xl p-4 text-left w-full text-sm md:text-base font-medium flex items-center hover:bg-gray-700 transition-colors';
+                btn.innerHTML = `<span class="bg-gray-700 text-cyan-300 w-8 h-8 rounded-full flex items-center justify-center mr-3 font-bold shrink-0">${labels[index]}</span> <span>${opt}</span>`;
+                btn.onclick = () => selectAnswer(btn, opt, q.correct);
+                // Store actual value for checking later
+                btn.dataset.value = opt; 
+                uiOptions.appendChild(btn);
+            });
+
+            startTimer();
+        }
+
+        function startTimer() {
+            timeLeft = TIME_LIMIT;
+            updateTimerUI();
+            
+            clearInterval(timer);
+            timer = setInterval(() => {
+                timeLeft--;
+                updateTimerUI();
+                
+                if (timeLeft <= 0) {
+                    clearInterval(timer);
+                    handleTimeOut();
+                }
+            }, 1000);
+        }
+
+        function updateTimerUI() {
+            uiTimeText.textContent = timeLeft + 's';
+            const percentage = (timeLeft / TIME_LIMIT) * 100;
+            uiTimerBar.style.width = percentage + '%';
+            
+            if (timeLeft <= 5) {
+                uiTimerBar.classList.add('timer-warning');
+                uiTimeText.classList.add('text-red-400');
+            } else {
+                uiTimerBar.classList.remove('timer-warning');
+                uiTimeText.classList.remove('text-red-400');
+            }
+        }
+
+        function handleTimeOut() {
+            if (isAnswering) return;
+            isAnswering = true;
+            
+            // Find and highlight correct answer
+            const buttons = document.querySelectorAll('.btn-option');
+            const correctOpt = currentQuestions[currentQuestionIndex].correct;
+            
+            buttons.forEach(btn => {
+                btn.disabled = true;
+                if (btn.dataset.value === correctOpt) {
+                    btn.classList.add('correct-answer');
+                }
+            });
+
+            showFeedback(false, "หมดเวลา!");
+            setTimeout(nextQuestion, 2500);
+        }
+
+        function selectAnswer(clickedBtn, selectedValue, correctValue) {
+            if (isAnswering) return;
+            isAnswering = true;
+            clearInterval(timer); // Stop timer
+
+            const buttons = document.querySelectorAll('.btn-option');
+            const isCorrect = (selectedValue === correctValue);
+
+            buttons.forEach(btn => {
+                btn.disabled = true; // prevent multi-clicks
+                if (btn.dataset.value === correctValue) {
+                    btn.classList.add('correct-answer'); // Always show correct
+                } else if (btn === clickedBtn && !isCorrect) {
+                    btn.classList.add('wrong-answer'); // Highlight wrong choice
+                }
+            });
+
+            if (isCorrect) {
+                score += POINTS_PER_Q;
+                correctCount++;
+                uiScore.textContent = score;
+                showFeedback(true, "ถูกต้อง! +2 คะแนน");
+            } else {
+                showFeedback(false, "คำตอบไม่ถูกต้อง!");
+            }
+
+            // Wait a bit so user sees the answer, then proceed
+            setTimeout(nextQuestion, 2500);
+        }
+
+        function showFeedback(isCorrect, text) {
+            uiFeedback.textContent = text;
+            uiFeedback.className = `mt-6 text-center p-3 rounded-xl font-bold text-lg md:text-xl transition-all duration-300 ${isCorrect ? 'bg-green-500 bg-opacity-20 text-green-400 border border-green-500' : 'bg-red-500 bg-opacity-20 text-red-400 border border-red-500'}`;
+            uiFeedback.classList.remove('hidden');
+        }
+
+        function nextQuestion() {
+            currentQuestionIndex++;
+            if (currentQuestionIndex < currentQuestions.length) {
+                // Remove fade-in animation class briefly to re-trigger it
+                uiQuestion.parentElement.parentElement.classList.remove('fade-in');
+                void uiQuestion.parentElement.parentElement.offsetWidth; // trigger reflow
+                uiQuestion.parentElement.parentElement.classList.add('fade-in');
+                loadQuestion();
+            } else {
+                endGame();
+            }
+        }
+
+        function endGame() {
+            showScreen('result');
+            
+            const totalQuestions = currentQuestions.length;
+            const maxScore = totalQuestions * POINTS_PER_Q;
+            const wrongCount = totalQuestions - correctCount;
+            
+            document.getElementById('result-correct').textContent = correctCount;
+            document.getElementById('result-wrong').textContent = wrongCount;
+            
+            // Animate score count
+            let currentScoreAnim = 0;
+            const scoreElement = document.getElementById('result-score');
+            const duration = 1000;
+            const stepTime = Math.abs(Math.floor(duration / score));
+            
+            if (score > 0) {
+                let timer = setInterval(function() {
+                    currentScoreAnim++;
+                    scoreElement.textContent = currentScoreAnim;
+                    if (currentScoreAnim >= score) {
+                        clearInterval(timer);
+                    }
+                }, stepTime);
+            } else {
+                scoreElement.textContent = "0";
+            }
+
+            // Animate Circle SVG
+            const circle = document.getElementById('result-circle');
+            const circumference = 2 * Math.PI * 46; // roughly 289
+            circle.style.strokeDasharray = `${circumference} ${circumference}`;
+            circle.style.strokeDashoffset = circumference;
+            
+            setTimeout(() => {
+                const offset = circumference - (score / maxScore) * circumference;
+                circle.style.strokeDashoffset = offset;
+            }, 100);
+
+            // Set message based on score
+            const msgElement = document.getElementById('result-message');
+            if (score === maxScore) {
+                msgElement.textContent = "อัจฉริยะด้านพันธุศาสตร์! 🏆";
+                msgElement.className = "text-xl md:text-2xl font-bold mb-8 text-yellow-400";
+            } else if (score >= maxScore * 0.7) {
+                msgElement.textContent = "ยอดเยี่ยมมาก! พื้นฐานแน่น 🌟";
+                msgElement.className = "text-xl md:text-2xl font-bold mb-8 text-cyan-300";
+            } else if (score >= maxScore * 0.5) {
+                msgElement.textContent = "ทำได้ดี! พยายามอีกนิดนะ 👍";
+                msgElement.className = "text-xl md:text-2xl font-bold mb-8 text-green-400";
+            } else {
+                msgElement.textContent = "ต้องทบทวนความรู้เพิ่มเติมแล้วล่ะ 📚";
+                msgElement.className = "text-xl md:text-2xl font-bold mb-8 text-gray-400";
+            }
+        }
+
+        // --- 3. THREE.JS BACKGROUND (AR/Hologram Effect) ---
+        let scene, camera, renderer, particles;
+
+        function init3DBackground() {
+            const container = document.getElementById('canvas-container');
+            
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            container.appendChild(renderer.domElement);
+
+            // Create a DNA-like double helix particle system
+            const geometry = new THREE.BufferGeometry();
+            const particleCount = 400;
+            const positions = new Float32Array(particleCount * 3);
+            const colors = new Float32Array(particleCount * 3);
+
+            const color1 = new THREE.Color(0x00f2fe); // Cyan
+            const color2 = new THREE.Color(0x4facfe); // Blue
+
+            for (let i = 0; i < particleCount; i++) {
+                // Helix math
+                const y = (i / particleCount) * 40 - 20; // Spread vertically
+                const angle = i * 0.2; // Twist
+                const radius = 5;
+
+                // Alternate between strand 1 and strand 2
+                const isStrand1 = i % 2 === 0;
+                const offsetAngle = isStrand1 ? angle : angle + Math.PI;
+
+                positions[i * 3] = Math.cos(offsetAngle) * radius; // x
+                positions[i * 3 + 1] = y; // y
+                positions[i * 3 + 2] = Math.sin(offsetAngle) * radius; // z
+
+                // Colors
+                const mixedColor = isStrand1 ? color1 : color2;
+                colors[i * 3] = mixedColor.r;
+                colors[i * 3 + 1] = mixedColor.g;
+                colors[i * 3 + 2] = mixedColor.b;
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            // Create custom shader material for glowing dots
+            const material = new THREE.PointsMaterial({
+                size: 0.15,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.8,
+                blending: THREE.AdditiveBlending
+            });
+
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+
+            camera.position.z = 15;
+            
+            // Add subtle floating particles
+            const bgGeo = new THREE.BufferGeometry();
+            const bgCount = 500;
+            const bgPos = new Float32Array(bgCount * 3);
+            for(let i=0; i<bgCount*3; i++) {
+                bgPos[i] = (Math.random() - 0.5) * 50;
+            }
+            bgGeo.setAttribute('position', new THREE.BufferAttribute(bgPos, 3));
+            const bgMat = new THREE.PointsMaterial({color: 0x444466, size: 0.1, transparent: true, opacity: 0.5});
+            const bgParticles = new THREE.Points(bgGeo, bgMat);
+            scene.add(bgParticles);
+
+            window.addEventListener('resize', onWindowResize, false);
+            animate3D();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate3D() {
+            requestAnimationFrame(animate3D);
+            
+            // Rotate the DNA helix
+            if (particles) {
+                particles.rotation.y += 0.005;
+                particles.rotation.x = Math.sin(Date.now() * 0.0005) * 0.1; // Gentle sway
+            }
+            
+            renderer.render(scene, camera);
+        }
+
+        // Initialize everything on load
+        window.onload = () => {
+            init3DBackground();
+            initGame();
+        };
+
+    </script>
+</body>
+</html>
